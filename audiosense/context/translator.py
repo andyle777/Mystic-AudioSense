@@ -36,7 +36,12 @@ COMMON_HINDI_SOUND_TERMS = {
     "silence": "शांति या कोई विशेष आवाज नहीं"
 }
 
-def translate_text(text: str, target_lang: str = "en", llm_client: Optional[object] = None) -> str:
+def translate_text(
+    text: str,
+    target_lang: str = "en",
+    llm_client: Optional[object] = None,
+    timeout: Optional[float] = None
+) -> str:
     """
     Translate text into target language code (e.g. 'hin' or 'hi' for Hindi).
     """
@@ -53,7 +58,10 @@ def translate_text(text: str, target_lang: str = "en", llm_client: Optional[obje
             f"Translation (output ONLY the translated sentence, nothing else):"
         )
         try:
-            translated = llm_client.generate(prompt)
+            if timeout is None:
+                translated = llm_client.generate(prompt)
+            else:
+                translated = llm_client.generate(prompt, timeout=timeout)
             if translated and not translated.startswith("Error"):
                 return translated.strip(' "')
         except Exception:

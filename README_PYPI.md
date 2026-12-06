@@ -40,10 +40,19 @@ model = AudioSense()
 result = model.predict("audio.wav")
 print(result)
 
+# Allow the context LLM up to 2 minutes, or disable its timeout:
+result = model.predict("audio.wav", time=120)
+result = model.predict("audio.wav", time="no time")
+
 # Inspect detected labels and context
 print("Detected labels:", result.labels)
 print("Context:", result.text)
 ```
+
+`predict(..., time=60)` sets the environmental-context LLM timeout in seconds.
+The default is 60 seconds; pass a positive number of seconds (or a numeric
+string) to change it, or `"no time"` to wait without a timeout. This setting
+does not change audio preprocessing, classification, or speech transcription.
 
 ## Core Capabilities
 

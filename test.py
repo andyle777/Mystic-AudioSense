@@ -1,7 +1,4 @@
 from audiosense import AudioSense
-
-audio = r"C:\Users\ASUS\Desktop\Major Project\AudioSense_old\audio\audio.wav"
-
-model = AudioSense(device="auto",language="en")
-res = model.predict(audio)
+model = AudioSense()
+res = model.predict(r"C:\Users\ASUS\Desktop\Major Project\docs\Seminar-2\demo\audio2.wav",time=10)
 print(res)

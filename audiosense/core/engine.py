@@ -6,6 +6,7 @@ The primary entry point of the AudioSense library.
 from pathlib import Path
 from typing import Union, Optional, List, Dict, Any
 from dataclasses import dataclass
+import math
 import numpy as np
 
 from .config import DEFAULT_MODELS_DIR, DEFAULT_DB_PATH
@@ -20,6 +21,24 @@ from ..context.llm import LLMClient
 from ..context.generator import generate_context_statement, generate_database_summary
 from ..context.translator import translate_text
 from ..storage.database import update_audio_labels, view_db
+
+
+def _normalize_llm_timeout(value: Union[float, str, None]) -> Optional[float]:
+    if value is None:
+        return None
+
+    if isinstance(value, str):
+        if value.strip().lower() == "no time":
+            return None
+        try:
+            value = float(value)
+        except ValueError as exc:
+            raise ValueError("time must be a positive number of seconds or 'no time'") from exc
+
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError("time must be a positive, finite number of seconds or 'no time'")
+
+    return float(value)
 
 
 @dataclass
@@ -140,12 +159,16 @@ class AudioSense:
         self,
         audio: Union[str, Path, np.ndarray, ProcessedAudio],
         sr: Optional[int] = None,
-        top_n: int = 5
+        top_n: int = 5,
+        time: Union[float, str, None] = 60
     ) -> AudioSenseResult:
         """
         Predict sound events from audio, apply switcher routing, and return
-        transcription or situation context statement.
+        transcription or situation context statement. For environmental context,
+        `time` sets the LLM timeout in seconds (default 60); use "no time" for
+        no timeout.
         """
+        llm_timeout = _normalize_llm_timeout(time)
         with silence_all():
             # Preprocess audio
             proc: ProcessedAudio = self.preprocess(audio, sr=sr)
@@ -192,7 +215,8 @@ class AudioSense:
                 context_statement = generate_context_statement(
                     labels_payload,
                     llm_client=self._llm,
-                    language=self.language
+                    language=self.language,
+                    timeout=llm_timeout
                 )
                 final_text = context_statement
 

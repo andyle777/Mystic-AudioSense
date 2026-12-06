@@ -4,6 +4,7 @@ Supports custom model paths, local llama-server, Ollama, and resilient offline t
 """
 
 import json
+import time
 import urllib.request
 import urllib.error
 from pathlib import Path
@@ -38,54 +39,68 @@ class LLMClient:
         if url:
             self.endpoint_url = url
 
-    def generate(self, prompt: str) -> str:
+    def generate(self, prompt: str, timeout: Optional[float] = 500) -> str:
         """
         Query LLM with prompt.
         Attempts:
           1. llama-server on localhost:8080
           2. Ollama on localhost:11434
           3. Smart deterministic offline synthesis fallback
+
+        `timeout` is the maximum time in seconds allowed across both requests.
         """
+        deadline = time.monotonic() + timeout if timeout is not None else None
+
         # 1. Try llama-server
-        try:
-            payload = json.dumps({"prompt": prompt, "n_predict": 128, "temperature": 0.2}).encode("utf-8")
-            req = urllib.request.Request(
-                self.llama_url,
-                data=payload,
-                headers={"Content-Type": "application/json"},
-                method="POST"
-            )
-            with urllib.request.urlopen(req, timeout=3) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                content = data.get("content", "").strip()
-                if content:
-                    return content
-        except Exception:
-            pass
+        remaining = self._remaining_timeout(deadline)
+        if remaining is None or remaining > 0:
+            try:
+                payload = json.dumps({"prompt": prompt, "n_predict": 128, "temperature": 0.2}).encode("utf-8")
+                req = urllib.request.Request(
+                    self.llama_url,
+                    data=payload,
+                    headers={"Content-Type": "application/json"},
+                    method="POST"
+                )
+                with urllib.request.urlopen(req, timeout=remaining) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    content = data.get("content", "").strip()
+                    if content:
+                        return content
+            except Exception:
+                pass
 
         # 2. Try Ollama endpoint
-        try:
-            payload = json.dumps({
-                "model": self.model_name,
-                "prompt": prompt,
-                "stream": False
-            }).encode("utf-8")
-            req = urllib.request.Request(
-                self.endpoint_url,
-                data=payload,
-                headers={"Content-Type": "application/json"},
-                method="POST"
-            )
-            with urllib.request.urlopen(req, timeout=3) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                content = data.get("response", "").strip()
-                if content:
-                    return content
-        except Exception:
-            pass
+        remaining = self._remaining_timeout(deadline)
+        if remaining is None or remaining > 0:
+            try:
+                payload = json.dumps({
+                    "model": self.model_name,
+                    "prompt": prompt,
+                    "stream": False
+                }).encode("utf-8")
+                req = urllib.request.Request(
+                    self.endpoint_url,
+                    data=payload,
+                    headers={"Content-Type": "application/json"},
+                    method="POST"
+                )
+                with urllib.request.urlopen(req, timeout=remaining) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    content = data.get("response", "").strip()
+                    if content:
+                        return content
+            except Exception:
+                pass
 
         # 3. Fallback: Parse prompt intent and return high quality deterministic synthesis
         return self._offline_fallback_synthesis(prompt)
+
+    @staticmethod
+    def _remaining_timeout(deadline: Optional[float]) -> Optional[float]:
+        if deadline is None:
+            return None
+        return max(0.0, deadline - time.monotonic())
 
     def _offline_fallback_synthesis(self, prompt: str) -> str:
         """
