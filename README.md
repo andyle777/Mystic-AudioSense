@@ -1,3 +1,11 @@
+# Mystic-AudioSense
+
+**Mystic-AudioSense** is Andy Le's fork of [**AudioSense**](https://github.com/mohanevs/AudioSense) by mohanevs — an auditory intelligence module for context-aware humanoid robots and AI applications.
+
+**Upstream credit:** AudioSense was created by mohanevs and its contributors; the library, model pipeline and documentation below are upstream's work, preserved in full, and the upstream MIT LICENSE is unchanged. This fork currently tracks upstream (latest upstream change: the LLM generation timing fix, December 2026) and is kept as the base for robotics-oriented experimentation.
+
+---
+
 <div align="center">
 
 # 🎙️ AudioSense
