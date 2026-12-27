@@ -27,6 +27,8 @@ def fuse_predictions(
     """
     Fuse predictions from AST, PANN, and YAMNet using weighted consensus.
     """
+    if k <= 0:
+        return []
     scores = defaultdict(float)
     weights = {"ast": 0.5, "pann": 0.3, "yamnet": 0.2}
 

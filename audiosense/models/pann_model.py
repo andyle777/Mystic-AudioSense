@@ -46,6 +46,8 @@ class PANNModel:
             clipwise_output, _ = self._tagger.inference(audio_32k[None, :])
         scores = clipwise_output[0]
 
+        if top_k <= 0:
+            return []
         top_k = min(top_k, len(scores))
         top_idx = np.argpartition(scores, -top_k)[-top_k:]
         top_idx = top_idx[np.argsort(scores[top_idx])[::-1]]

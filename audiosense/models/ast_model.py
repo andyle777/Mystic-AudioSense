@@ -43,6 +43,8 @@ class ASTModel:
                 self._model.half()
 
     def predict(self, audio_16k: np.ndarray, top_k: int = 10) -> List[Tuple[str, float]]:
+        if top_k <= 0:
+            return []
         self._load()
         import torch
 

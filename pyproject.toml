@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "audiosense"
-version = "1.1.0"
+version = "1.2.0"
 description = "Audio intelligence framework for machines, robots and modern applications"
 readme = "README_PYPI.md"
 requires-python = ">=3.10"
@@ -56,9 +56,9 @@ audiosense-download = "audiosense.cli:download_cli"
 audiosense-setup = "audiosense.cli:setup_cli"
 
 [project.urls]
-Homepage = "https://github.com/mohanevs/AudioSense"
-Repository = "https://github.com/mohanevs/AudioSense.git"
-Issues = "https://github.com/mohanevs/AudioSense/issues"
+Homepage = "https://github.com/andyle777/Mystic-AudioSense"
+Repository = "https://github.com/andyle777/Mystic-AudioSense.git"
+Issues = "https://github.com/andyle777/Mystic-AudioSense/issues"
 
 [tool.setuptools.packages.find]
 where = ["."]

@@ -16,6 +16,16 @@ Fork of [mohanevs/AudioSense](https://github.com/mohanevs/AudioSense) (MIT; LICE
 
 Test suite: 18 passed. One pre-existing suite test was reconciled with a citation in the test: it asserted an accumulation semantic for `current_labels` that contradicts the module's documented latest-inference-only rotation, and it fails identically against the pristine pre-fix code.
 
+**The Mystic delta, v1.2.0 (27 Dec 2026)** — a hardening and test-coverage pass over the same code (upstream `mohanevs/AudioSense` has shipped nothing since the fork base `b692e36a`, verified 27 Dec 2026, so there was nothing to merge):
+
+- **top_k lower bound guarded in all three model adapters** (`models/pann_model.py`, `models/yamnet_model.py`, `models/ast_model.py`) — v1.1.0 clamped the upper bound (A-D6), but `top_k=0` made the numpy adapters slice `[-0:]` and return *every* label, a negative `top_k` sliced from the wrong end, and AST raised inside `torch.topk`. Contract now uniform: `top_k <= 0` returns an empty list.
+- **Consensus fusion edge** (`labels/top.py`) — `fuse_predictions` with `k <= 0` silently returned nearly the whole ranking (`sorted[:k]` with negative `k`); it now returns an empty list.
+- **Version drift fixed** — `audiosense.__version__` still reported `1.0.1` after the v1.1.0 bump (only `pyproject.toml` had been updated); both now read 1.2.0, with a regression test pinning them equal.
+- **Project URLs repointed to this fork** in `pyproject.toml` (they still pointed at the upstream repository and issue tracker).
+- **New test coverage for previously untested core logic**: consensus fusion weights/ordering/rounding (`tests/test_fusion.py`), switcher routing and per-instance tuning (`tests/test_router.py`), adapter `top_k` edges (`tests/test_topk_edges.py`), and the `predict(time=...)` timeout validator (`tests/test_engine_timeout.py`).
+
+Test suite: 53 passed.
+
 ### *Audio Intelligence for Machines, Robots, and Modern Applications*
 
 [![Python Version](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue.svg?style=for-the-badge&logo=python&logoColor=white)](https://python.org)

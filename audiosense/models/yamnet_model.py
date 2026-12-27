@@ -56,6 +56,8 @@ class YAMNetModel:
             scores, _, _ = self._model(audio_16k)
             mean_scores = scores.numpy().mean(axis=0)
 
+        if top_k <= 0:
+            return []
         top_k = min(top_k, len(mean_scores))
         top_idx = np.argpartition(mean_scores, -top_k)[-top_k:]
         top_idx = top_idx[np.argsort(mean_scores[top_idx])[::-1]]
