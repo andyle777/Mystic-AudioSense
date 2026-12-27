@@ -41,5 +41,5 @@ class ModelManager:
     @property
     def whisper(self) -> WhisperTranscriber:
         if self._whisper is None:
-            self._whisper = WhisperTranscriber(device="cpu")
+            self._whisper = WhisperTranscriber(device=self.device)
         return self._whisper

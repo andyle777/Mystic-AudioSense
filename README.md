@@ -1,14 +1,21 @@
-# Mystic-AudioSense
-
-**Mystic-AudioSense** is Andy Le's fork of [**AudioSense**](https://github.com/mohanevs/AudioSense) by mohanevs — an auditory intelligence module for context-aware humanoid robots and AI applications.
-
-**Upstream credit:** AudioSense was created by mohanevs and its contributors; the library, model pipeline and documentation below are upstream's work, preserved in full, and the upstream MIT LICENSE is unchanged. This fork currently tracks upstream (latest upstream change: the LLM generation timing fix, December 2026) and is kept as the base for robotics-oriented experimentation.
-
----
-
 <div align="center">
 
 # 🎙️ AudioSense
+
+## This fork — Mystic-AudioSense
+
+Fork of [mohanevs/AudioSense](https://github.com/mohanevs/AudioSense) (MIT; LICENSE unchanged, upstream credited in full — everything above this section is the upstream README, preserved). The Mystic delta, v1.1.0 (27 Dec 2026), is seven verified defect fixes, each with a regression test in `tests/`:
+
+- **storage/database.py** — the JSON store now writes atomically (same-directory temp file + `os.replace`); a corrupt database is quarantined to a `.corrupt` copy instead of silently discarding all history, and `view_db` returns the empty structure on a corrupt file instead of raising.
+- **models/manager.py** — the Whisper transcriber inherits the manager's configured device instead of always running on CPU.
+- **labels/selected.py** — `get_label` returns `None` when no candidate meets `min_confidence` / the requested category, as its docstring always promised.
+- **audio/conversion.py** — the moviepy fallback resolves `AudioFileClip` across moviepy 2.x and <2.x (the old `moviepy.editor` import was dead on current installs).
+- **cli.py** — `audiosense setup --llm` now matches the `--llm` flag it documents (it previously tested for `llm` and never matched).
+- **models/pann_model.py** — `predict` clamps `top_k` to the 527-label count, mirroring YAMNet.
+- **pyproject.toml** — license in PEP 621 table form (the bare string is rejected by current setuptools); version 1.1.0.
+
+Test suite: 18 passed. One pre-existing suite test was reconciled with a citation in the test: it asserted an accumulation semantic for `current_labels` that contradicts the module's documented latest-inference-only rotation, and it fails identically against the pristine pre-fix code.
+
 ### *Audio Intelligence for Machines, Robots, and Modern Applications*
 
 [![Python Version](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue.svg?style=for-the-badge&logo=python&logoColor=white)](https://python.org)

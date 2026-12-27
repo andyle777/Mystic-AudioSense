@@ -10,6 +10,20 @@ from pathlib import Path
 from typing import Union, Optional
 import numpy as np
 
+def _moviepy_audio_file_clip():
+    """Resolve moviepy's AudioFileClip across major versions.
+
+    moviepy 2.x moved the class to the package root and removed the
+    ``moviepy.editor`` module; moviepy <2.x only has the old location.
+    requirements leave moviepy unpinned, so try the new location first.
+    """
+    try:
+        from moviepy import AudioFileClip
+    except ImportError:
+        from moviepy.editor import AudioFileClip
+    return AudioFileClip
+
+
 def convert_to_wav(
     input_path: Union[str, Path],
     output_path: Optional[Union[str, Path]] = None,
@@ -75,7 +89,7 @@ def convert_to_wav(
 
         # Fallback 2: moviepy for media/video containers (e.g. mp4, webm)
         try:
-            from moviepy.editor import AudioFileClip
+            AudioFileClip = _moviepy_audio_file_clip()
             clip = AudioFileClip(str(input_path))
             clip.write_audiofile(
                 str(output_path),

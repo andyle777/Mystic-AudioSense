@@ -41,7 +41,13 @@ def update_audio_labels(
             with open(db_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
         except (json.JSONDecodeError, OSError):
-            pass
+            # Quarantine the corrupt bytes before starting fresh — the
+            # previous behaviour silently discarded all history.
+            try:
+                quarantine = db_file.with_name(db_file.name + ".corrupt")
+                quarantine.write_bytes(db_file.read_bytes())
+            except OSError:
+                pass
 
     # 1. Archive previous current_labels into old_labels
     old = data.setdefault("old_labels", {})
@@ -70,9 +76,12 @@ def update_audio_labels(
         data["current_labels"][lbl]["timestamps"].append(current_time)
         data["current_labels"][lbl]["confidence_scores"].append(round(conf, 4))
 
-    # 3. Write back atomically to disk
-    with open(db_file, "w", encoding="utf-8") as f:
+    # 3. Write back atomically to disk: same-directory temp file, then
+    # os.replace — a crash mid-write can no longer corrupt the store.
+    tmp_file = db_file.with_name(db_file.name + ".tmp")
+    with open(tmp_file, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=4)
+    os.replace(tmp_file, db_file)
 
     return data
 
@@ -93,8 +102,14 @@ def view_db(
             print(msg)
         return {"current_labels": {}, "old_labels": {}} if not return_str else msg
 
-    with open(db_file, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    try:
+        with open(db_file, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (json.JSONDecodeError, OSError):
+        msg = f"[AudioSense DB] Database file at {db_file} could not be parsed."
+        if verbose:
+            print(msg)
+        return {"current_labels": {}, "old_labels": {}} if not return_str else msg
 
     # Build human-readable formatted representation
     lines = [

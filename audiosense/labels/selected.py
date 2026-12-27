@@ -42,7 +42,7 @@ def get_label(
                 continue
         return lbl
 
-    return candidates[0][0] if candidates else None
+    return None
 
 def get_labels(
     audio: Union[str, Path, ProcessedAudio, np.ndarray],

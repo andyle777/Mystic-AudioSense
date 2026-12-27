@@ -31,7 +31,7 @@ def setup_cli():
 
 def main():
     if len(sys.argv) > 1 and sys.argv[1].lower() in ("setup", "install-models", "download"):
-        if "llm" in sys.argv:
+        if "--llm" in sys.argv:
             setup_cli()
         else:
             download_cli()
