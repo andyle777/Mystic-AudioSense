@@ -4,6 +4,8 @@
 
 ## This fork — Mystic-AudioSense
 
+**Latest recorded release: v1.2.0 (`d967c5f7`).** The follow-up hardens adapter and fusion `top_k` boundaries, version metadata, and consensus/switcher/timeout coverage; 53 tests were reported passing. The v1.1.0 repair list below remains historical evidence.
+
 Fork of [mohanevs/AudioSense](https://github.com/mohanevs/AudioSense) (MIT; LICENSE unchanged, upstream credited in full — everything above this section is the upstream README, preserved). The Mystic delta, v1.1.0 (27 Dec 2026), is seven verified defect fixes, each with a regression test in `tests/`:
 
 - **storage/database.py** — the JSON store now writes atomically (same-directory temp file + `os.replace`); a corrupt database is quarantined to a `.corrupt` copy instead of silently discarding all history, and `view_db` returns the empty structure on a corrupt file instead of raising.
