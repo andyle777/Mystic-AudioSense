@@ -26,6 +26,17 @@ class ProcessedAudio:
     wav_path: Optional[Path] = None
 
     @property
+    def is_empty(self) -> bool:
+        """
+        True when the clip carries no samples at either rate.
+
+        Missingness is surfaced, not hidden (the SensorFM principle:
+        treat missing data as data). Callers can check this instead of
+        discovering an empty clip as an obscure failure inside a model.
+        """
+        return len(self.audio_16k) == 0 and len(self.audio_32k) == 0
+
+    @property
     def preprocess(self):
         """Allows `audio = audio.preprocess` idempotency."""
         return self
@@ -56,6 +67,15 @@ def preprocess_audio(
     """
     if isinstance(source, ProcessedAudio):
         return source
+
+    if isinstance(source, np.ndarray) and source.size == 0:
+        # An empty recording is missing data. Name it here, at the
+        # boundary, instead of letting zero-length arrays flow into
+        # three model adapters and fail (or silently "succeed") there.
+        raise ValueError(
+            "preprocess_audio received an empty audio array (0 samples); "
+            "there is no signal to condition"
+        )
 
     wav_file = None
     source_path = None
@@ -96,6 +116,12 @@ def preprocess_audio(
         duration = len(audio_16k) / 16000.0
     else:
         raise TypeError(f"Unsupported audio source type: {type(source)}")
+
+    if len(audio_16k) == 0 and len(audio_32k) == 0:
+        raise ValueError(
+            "preprocess_audio produced no samples from the source; "
+            "the recording is empty (missing data, not silence)"
+        )
 
     # Normalize audio levels between -1.0 and 1.0 (prevent clipping/silence distortion)
     max_16 = np.max(np.abs(audio_16k)) if len(audio_16k) > 0 else 0

@@ -24,6 +24,14 @@ from .labels.categories import get_categories
 from .labels.top import top_k
 from .storage.database import view_db
 from .live.loop import run_mic_loop
+from .evaluation import (
+    classification_report,
+    rank_metrics,
+    rubric_report,
+    score_prediction,
+    RubricResult,
+)
+from .probe import LogisticProbe, few_shot_split
 from .models.download import download_all_models
 from .context.download_llm import download_llm_model
 
@@ -70,6 +78,13 @@ __all__ = [
     "get_categories",
     "top_k",
     "view_db",
+    "classification_report",
+    "rank_metrics",
+    "rubric_report",
+    "score_prediction",
+    "RubricResult",
+    "LogisticProbe",
+    "few_shot_split",
     "summary_db",
     "loop",
     "download_models",

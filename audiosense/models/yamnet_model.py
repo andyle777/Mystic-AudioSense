@@ -63,6 +63,30 @@ class YAMNetModel:
         top_idx = top_idx[np.argsort(mean_scores[top_idx])[::-1]]
         return [(self._class_names[i], float(mean_scores[i])) for i in top_idx]
 
+    def embed_frames(self, audio_16k: np.ndarray) -> np.ndarray:
+        """
+        Per-frame embeddings from the frozen YAMNet model.
+
+        The hub model returns (scores, embeddings, spectrogram); the
+        score paths discard the embeddings. They are the transferable
+        representation — the Perch 2.0 result is that a frozen model's
+        embeddings plus a small linear head (see audiosense.probe)
+        classify tasks the model was never trained on. Returns an
+        array of shape (num_frames, embedding_dim); raises ValueError
+        when the model produced no frames (no signal to represent).
+        """
+        self._load()
+        with silence_all():
+            _, embeddings, _ = self._model(audio_16k)
+            frames = embeddings.numpy()
+        if frames.shape[0] == 0:
+            raise ValueError("YAMNet produced no embedding frames for this audio")
+        return frames
+
+    def embed(self, audio_16k: np.ndarray) -> np.ndarray:
+        """Mean-pooled frozen embedding for a whole clip, shape (embedding_dim,)."""
+        return self.embed_frames(audio_16k).mean(axis=0)
+
     def predict_all(self, audio_16k: np.ndarray, threshold: float = 0.0) -> List[Tuple[str, float]]:
         self._load()
         with silence_all():
