@@ -5,6 +5,7 @@ Provides `view_db()` and utilities for RAG / LLM context generation.
 """
 
 import json
+import math
 import os
 import copy
 from datetime import datetime
@@ -21,10 +22,9 @@ def update_audio_labels(
     """
     Updates the JSON database with newly detected labels and confidence scores.
     Moves previously 'current_labels' into 'old_labels'.
+    Non-finite confidence values are rejected before any filesystem changes.
     """
     db_file = Path(file_path or DEFAULT_DB_PATH).resolve()
-    db_file.parent.mkdir(parents=True, exist_ok=True)
-
     if isinstance(new_labels, str):
         new_labels = [new_labels]
     if isinstance(confidences, (float, int)):
@@ -34,6 +34,13 @@ def update_audio_labels(
         raise ValueError(
             f"Label count ({len(new_labels)}) must match confidence count ({len(confidences)})."
         )
+
+    # Preflight the entire batch before creating directories, quarantining
+    # history or rotating labels: NaN/Infinity are not JSON numbers.
+    validated_confidences = [float(conf) for conf in confidences]
+    if not all(math.isfinite(conf) for conf in validated_confidences):
+        raise ValueError("Confidence scores must be finite numbers.")
+    db_file.parent.mkdir(parents=True, exist_ok=True)
 
     data = {"current_labels": {}, "old_labels": {}}
     if db_file.exists():
@@ -63,9 +70,8 @@ def update_audio_labels(
     data["current_labels"] = {}
     current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-    for label, conf in zip(new_labels, confidences):
+    for label, conf in zip(new_labels, validated_confidences):
         lbl = str(label).strip()
-        conf = float(conf)
         if lbl not in data["current_labels"]:
             data["current_labels"][lbl] = {
                 "count": 0,
