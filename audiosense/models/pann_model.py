@@ -61,3 +61,23 @@ class PANNModel:
 
         order = np.argsort(-scores)
         return [(self._labels[i], float(scores[i])) for i in order if scores[i] >= threshold]
+
+    def embed(self, audio_32k: np.ndarray) -> np.ndarray:
+        """
+        Frozen PANNs (CNN14) embedding for a whole clip, shape
+        (embedding_dim,).
+
+        The tagger's inference returns (clipwise_output, embedding);
+        the score paths discard the embedding. Like the YAMNet
+        embedding exposed by ``YAMNetModel.embed``, it is the
+        transferable representation behind the frozen-embedding
+        probe workflow (see audiosense.probe). Raises ValueError
+        when the tagger produced no embedding — a missing
+        representation is surfaced, never silently faked.
+        """
+        self._load()
+        with silence_all():
+            _, embedding = self._tagger.inference(audio_32k[None, :])
+        if embedding is None or len(embedding) == 0:
+            raise ValueError("PANNs produced no embedding for this audio")
+        return np.asarray(embedding)[0]

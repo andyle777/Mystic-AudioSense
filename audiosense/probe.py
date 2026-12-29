@@ -13,12 +13,20 @@ path, not a toy.
 
 In AudioSense the embedding source is YAMNet: ``YAMNetModel.embed``
 returns the mean-pooled 1024-d embedding the model already computes
-(and previously discarded). This module is the head.
+(and previously discarded). PANNs exposes the same path
+(``PANNModel.embed``). This module is the head.
 
 The probe is multinomial logistic regression trained by deterministic
 full-batch gradient descent in pure NumPy — scikit-learn is not a
 declared dependency of this package, and a probe that only runs where
 an undeclared dependency happens to be installed is not a probe.
+
+Scoring follows the note: the Perch evaluation reports AUC-ROC, not
+accuracy, so alongside ``LogisticProbe.score`` (plain accuracy) this
+module provides ``roc_auc`` — macro one-vs-rest AUC over a probability
+matrix — and ``LogisticProbe.score_auc``. AUC is threshold-free: it
+measures whether the probe RANKS the true class above the others,
+which is what a handful-of-labels transfer claim actually rests on.
 """
 
 from typing import List, Optional, Sequence, Tuple
@@ -121,6 +129,79 @@ class LogisticProbe:
             raise ValueError("cannot score against zero labels")
         preds = self.predict(X)
         return sum(p == t for p, t in zip(preds, y)) / len(y)
+
+    def score_auc(self, X: np.ndarray, y: Sequence[str]) -> float:
+        """Macro one-vs-rest AUC-ROC of the probe — the Perch protocol's metric."""
+        y = list(y)
+        if not y:
+            raise ValueError("cannot score against zero labels")
+        return roc_auc(y, self.predict_proba(X), self.classes_)
+
+
+def _binary_auc(scores: np.ndarray, positive: np.ndarray) -> float:
+    """
+    AUC for one class via the Mann–Whitney rank statistic: the
+    probability that a random positive outranks a random negative,
+    with tied scores counting one half. Computed from average ranks
+    so ties are handled exactly, in O(n log n).
+    """
+    n = len(scores)
+    order = np.argsort(scores, kind="mergesort")
+    sorted_scores = scores[order]
+    ranks = np.empty(n, dtype=np.float64)
+    i = 0
+    while i < n:
+        j = i
+        while j + 1 < n and sorted_scores[j + 1] == sorted_scores[i]:
+            j += 1
+        ranks[order[i : j + 1]] = (i + j) / 2.0 + 1.0
+        i = j + 1
+    n_pos = int(positive.sum())
+    n_neg = n - n_pos
+    return float(
+        (ranks[positive].sum() - n_pos * (n_pos + 1) / 2.0) / (n_pos * n_neg)
+    )
+
+
+def roc_auc(
+    y_true: Sequence[str],
+    proba: np.ndarray,
+    classes: Sequence[str],
+) -> float:
+    """
+    Macro one-vs-rest AUC-ROC of a probability matrix against labels.
+
+    ``proba`` has one row per example and one column per entry of
+    ``classes`` (the layout ``LogisticProbe.predict_proba`` returns).
+    Each class contributes the AUC of its column treated as a binary
+    score for that class; the result is the unweighted mean over
+    classes. A class with no positive or no negative examples in
+    ``y_true`` has no defined AUC and is SKIPPED — it is absent
+    evidence, not a zero. If no class is scorable, raises ValueError.
+    """
+    y_true = list(y_true)
+    classes = list(classes)
+    proba = np.asarray(proba, dtype=np.float64)
+    if proba.ndim != 2 or proba.shape != (len(y_true), len(classes)):
+        raise ValueError(
+            f"proba must have shape (n_examples, n_classes) = "
+            f"({len(y_true)}, {len(classes)}), got {proba.shape}"
+        )
+    if not y_true:
+        raise ValueError("roc_auc requires at least one example")
+    aucs: List[float] = []
+    for j, cls in enumerate(classes):
+        positive = np.array([t == cls for t in y_true])
+        n_pos = int(positive.sum())
+        if n_pos == 0 or n_pos == len(y_true):
+            continue
+        aucs.append(_binary_auc(proba[:, j], positive))
+    if not aucs:
+        raise ValueError(
+            "roc_auc is undefined: every class is either absent from "
+            "or exhaustive of y_true"
+        )
+    return float(np.mean(aucs))
 
 
 def few_shot_split(

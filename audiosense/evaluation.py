@@ -26,6 +26,16 @@ that is the wrong place to stop:
   that is top-1 wrong but category-right and cross-model-agreed is a
   partial success a top-1 accuracy of 0 cannot express.
 
+- The S2R diagnostic experiment: before building anything, the S2R
+  team ran the SAME downstream retriever twice — once fed real ASR
+  output, once fed perfect human transcripts — and read the MRR gap
+  as the prize for fixing the front end. ``headroom_report`` is that
+  experiment for this library: the same metric suite scores the
+  model's ranked labels and an oracle ranking (the expected label
+  placed first, the model's other predictions kept in order), and
+  the per-metric gap is what the front end costs downstream. MSEB
+  scores its semantic tasks against the same kind of ceiling.
+
 Everything here is pure Python/NumPy over prediction lists — no model
 is loaded — so evaluation runs anywhere the package imports.
 """
@@ -95,6 +105,61 @@ def classification_report(
         "topk_accuracy": sum(r["topk_hit"] for r in rows) / n,
         "category_accuracy": sum(r["category_hit"] for r in rows) / n,
         "mrr": sum(r["reciprocal_rank"] for r in rows) / n,
+    }
+
+
+def _oracle_prediction(
+    predicted: Sequence[Prediction], expected_label: str
+) -> List[Prediction]:
+    """
+    The perfect-front-end version of one prediction list: the expected
+    label ranked first (carrying the model's own top-1 confidence, or
+    1.0 when the model predicted nothing), followed by the model's
+    other predictions in their original order. Only the front end's
+    ranking of the true label changes — everything downstream of it
+    is held fixed, which is what makes the comparison a diagnostic of
+    the front end rather than of the metric.
+    """
+    top_conf = float(predicted[0][1]) if predicted else 1.0
+    rest = [(lbl, conf) for lbl, conf in predicted if lbl != expected_label]
+    return [(expected_label, top_conf)] + rest
+
+
+def headroom_report(
+    cases: Sequence[Tuple[Sequence[Prediction], str]],
+    k: int = 5,
+) -> Dict[str, Any]:
+    """
+    The S2R headroom diagnostic over ``(predicted, expected_label)``
+    cases: score the model's actual predictions and the oracle
+    predictions (see ``_oracle_prediction``) with the SAME downstream
+    metrics, and report the gap per metric.
+
+    Returns ``{"n", "actual", "ceiling", "headroom"}`` where ``actual``
+    and ``ceiling`` are ``classification_report`` dicts and
+    ``headroom`` maps each metric (top1_accuracy, topk_accuracy,
+    category_accuracy, mrr) to ceiling − actual: how much downstream
+    quality the front end leaves on the table. A perfect front end
+    has zero headroom on every metric; headroom concentrated in
+    top-1/MRR but absent at top-k says the label is being found and
+    mis-ranked, while top-k headroom says it is not being found at
+    all — different defects, different fixes.
+
+    Raises ValueError on an empty case list, like
+    ``classification_report``.
+    """
+    if not cases:
+        raise ValueError("headroom_report requires at least one case")
+    actual = classification_report(cases, k=k)
+    ceiling = classification_report(
+        [(_oracle_prediction(pred, exp), exp) for pred, exp in cases], k=k
+    )
+    metrics = ("top1_accuracy", "topk_accuracy", "category_accuracy", "mrr")
+    return {
+        "n": actual["n"],
+        "actual": actual,
+        "ceiling": ceiling,
+        "headroom": {m: ceiling[m] - actual[m] for m in metrics},
     }
 
 

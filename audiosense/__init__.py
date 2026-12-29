@@ -26,12 +26,13 @@ from .storage.database import view_db
 from .live.loop import run_mic_loop
 from .evaluation import (
     classification_report,
+    headroom_report,
     rank_metrics,
     rubric_report,
     score_prediction,
     RubricResult,
 )
-from .probe import LogisticProbe, few_shot_split
+from .probe import LogisticProbe, few_shot_split, roc_auc
 from .models.download import download_all_models
 from .context.download_llm import download_llm_model
 
@@ -79,12 +80,14 @@ __all__ = [
     "top_k",
     "view_db",
     "classification_report",
+    "headroom_report",
     "rank_metrics",
     "rubric_report",
     "score_prediction",
     "RubricResult",
     "LogisticProbe",
     "few_shot_split",
+    "roc_auc",
     "summary_db",
     "loop",
     "download_models",
