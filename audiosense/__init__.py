@@ -27,12 +27,24 @@ from .live.loop import run_mic_loop
 from .evaluation import (
     classification_report,
     headroom_report,
+    cohens_kappa,
+    confusable_pairs,
+    detect_severe_errors,
+    heuristic_meaning_judge,
+    kappa_report,
+    per_class_report,
     rank_metrics,
     rubric_report,
     score_prediction,
+    split_gap_report,
+    subgroup_report,
+    transcript_report,
+    word_error_rate,
     RubricResult,
 )
-from .probe import LogisticProbe, few_shot_split, roc_auc
+from .probe import LogisticProbe, few_shot_split, held_out_source_split, roc_auc, split_sources
+from .plot_ab import ab_verdict, numeric_string, render_plot_png, run_format_ab
+from .counterfactual import counterfactual_probe
 from .models.download import download_all_models
 from .context.download_llm import download_llm_model
 
@@ -85,9 +97,26 @@ __all__ = [
     "rubric_report",
     "score_prediction",
     "RubricResult",
+    "word_error_rate",
+    "detect_severe_errors",
+    "heuristic_meaning_judge",
+    "transcript_report",
+    "cohens_kappa",
+    "kappa_report",
+    "confusable_pairs",
+    "subgroup_report",
+    "per_class_report",
+    "split_gap_report",
     "LogisticProbe",
     "few_shot_split",
     "roc_auc",
+    "held_out_source_split",
+    "split_sources",
+    "run_format_ab",
+    "ab_verdict",
+    "numeric_string",
+    "render_plot_png",
+    "counterfactual_probe",
     "summary_db",
     "loop",
     "download_models",

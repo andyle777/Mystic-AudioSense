@@ -247,3 +247,74 @@ def few_shot_split(
         X[test_idx],
         [y[i] for i in test_idx],
     )
+
+
+# --- Held-out-source split (Whale Vocalizations adjudication) ---------------
+#
+# Extension pass (estate article upgrade, 29 Dec 2026). The Whale
+# Vocalizations note's adjudication names the evaluation flaw in a
+# random split of pooled recordings: test clips land in the same
+# recordings and conditions as training clips, so autocorrelated
+# audio makes the split optimistic. The corrective is a split by
+# recording source/session — no source on both sides. few_shot_split
+# above is the random/per-class protocol; this is its grouped twin.
+
+def split_sources(
+    sources: Sequence[str],
+    test_fraction: float = 0.25,
+    seed: int = 0,
+) -> Tuple[List[str], List[str]]:
+    """
+    Partition the distinct recording sources into (train, test) sets.
+    Whole sources only — a source is never divided. Deterministic for
+    a given seed. At least one source stays in train and at least one
+    goes to test; raises ValueError with fewer than two distinct
+    sources or a fraction outside (0, 1).
+    """
+    distinct = sorted(set(sources))
+    if len(distinct) < 2:
+        raise ValueError(
+            "held-out-source split needs at least two distinct sources"
+        )
+    if not 0.0 < test_fraction < 1.0:
+        raise ValueError("test_fraction must be in (0, 1)")
+    rng = np.random.default_rng(seed)
+    order = [distinct[i] for i in rng.permutation(len(distinct))]
+    n_test = max(1, min(len(distinct) - 1, round(len(distinct) * test_fraction)))
+    return sorted(order[n_test:]), sorted(order[:n_test])
+
+
+def held_out_source_split(
+    X: np.ndarray,
+    y: Sequence[str],
+    sources: Sequence[str],
+    test_fraction: float = 0.25,
+    seed: int = 0,
+) -> Tuple[np.ndarray, List[str], np.ndarray, List[str]]:
+    """
+    Split embeddings/labels by recording source: every sample whose
+    source is a test source goes to test, the rest to train. No
+    source appears on both sides — that is the entire point.
+
+    Returns (X_train, y_train, X_test, y_test), mirroring
+    few_shot_split. Raises ValueError on length mismatches or fewer
+    than two distinct sources.
+    """
+    X = np.asarray(X)
+    y = list(y)
+    sources = list(sources)
+    if not (X.shape[0] == len(y) == len(sources)):
+        raise ValueError(
+            f"embedding/label/source count mismatch: "
+            f"{X.shape[0]} vs {len(y)} vs {len(sources)}"
+        )
+    _, test_sources = split_sources(sources, test_fraction=test_fraction, seed=seed)
+    test_set = set(test_sources)
+    train_idx = [i for i, s in enumerate(sources) if s not in test_set]
+    test_idx = [i for i, s in enumerate(sources) if s in test_set]
+    return (
+        X[train_idx],
+        [y[i] for i in train_idx],
+        X[test_idx],
+        [y[i] for i in test_idx],
+    )

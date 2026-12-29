@@ -286,3 +286,327 @@ def rubric_report(results: Sequence[RubricResult]) -> Dict[str, Any]:
         "mean_score": float(np.mean([r.score for r in results])),
         "per_question": per_question,
     }
+
+
+# --- Transcript evaluation: WER beside meaning preservation -----------------
+#
+# Extension pass (estate article upgrade, 29 Dec 2026), from the ASR
+# Meaning Preservation note: WER counts every word error alike — a
+# dropped article and a flipped negation are each one error — while a
+# meaning-preservation judge separates the two. The note's judge is a
+# prompt-tuned LLM (AUC 0.90); this module takes the judge as an
+# injected callable so the metric is testable and the judge swappable,
+# and ships a deterministic heuristic stand-in (no severe error AND
+# WER <= 0.5). The stand-in is NOT the note's judge and makes no AUC
+# claim. The note's adjudication also warns that severe errors — a
+# changed negation, number or name in an otherwise fluent transcript —
+# are exactly where a judge is likeliest to be fooled, so they are
+# broken out as their own reported figure, never folded into the mean.
+
+import re as _re
+
+_NEGATIONS = {
+    "not", "no", "never", "cannot", "can't", "won't", "don't",
+    "doesn't", "didn't", "isn't", "aren't", "wasn't", "weren't",
+    "shouldn't", "couldn't", "wouldn't", "n't",
+}
+
+_NUMBER_WORDS = {
+    "zero", "one", "two", "three", "four", "five", "six", "seven",
+    "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen",
+    "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
+    "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+    "hundred", "thousand", "million",
+}
+
+_NUMBER_RE = _re.compile(r"\d+(?:[.,]\d+)?")
+
+
+def _tokens(text: str) -> List[str]:
+    return _re.findall(r"[A-Za-z']+|\d+(?:[.,]\d+)?", text)
+
+
+def word_error_rate(reference: str, hypothesis: str) -> float:
+    """
+    Word error rate: Levenshtein distance over word tokens, divided
+    by the reference token count. An empty reference scores 0.0 when
+    the hypothesis is also empty and 1.0 otherwise.
+    """
+    ref = [t.lower() for t in _tokens(reference)]
+    hyp = [t.lower() for t in _tokens(hypothesis)]
+    if not ref:
+        return 0.0 if not hyp else 1.0
+    prev = list(range(len(hyp) + 1))
+    for i, r in enumerate(ref, 1):
+        cur = [i] + [0] * len(hyp)
+        for j, h in enumerate(hyp, 1):
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (r != h))
+        prev = cur
+    return prev[len(hyp)] / len(ref)
+
+
+def _numbers(text: str) -> List[str]:
+    toks = [t.lower() for t in _tokens(text)]
+    return sorted(_NUMBER_RE.findall(text) + [t for t in toks if t in _NUMBER_WORDS])
+
+
+def _names(text: str) -> List[str]:
+    # Heuristic: capitalised tokens that are not sentence-initial.
+    toks = _tokens(text)
+    return sorted(
+        t for i, t in enumerate(toks) if i > 0 and t[:1].isupper() and t.isalpha()
+    )
+
+
+def detect_severe_errors(reference: str, hypothesis: str) -> List[str]:
+    """
+    Detect the severe-error subclasses the meaning-preservation note
+    names: a changed negation, number or name between reference and
+    hypothesis. Returns a sublist of ["negation_changed",
+    "number_changed", "name_changed"] (empty when none fire).
+
+    Detection is set-based and deliberately conservative: it compares
+    the multiset of negations / numbers / capitalised non-initial
+    names on each side. It will miss a swapped name of the same
+    capitalisation class only when the name sets coincide — the
+    breakout exists so these cases are counted, not hidden in a mean.
+    """
+    errors: List[str] = []
+    ref_neg = sorted(t.lower() for t in _tokens(reference) if t.lower() in _NEGATIONS)
+    hyp_neg = sorted(t.lower() for t in _tokens(hypothesis) if t.lower() in _NEGATIONS)
+    if ref_neg != hyp_neg:
+        errors.append("negation_changed")
+    if _numbers(reference) != _numbers(hypothesis):
+        errors.append("number_changed")
+    if _names(reference) != _names(hypothesis):
+        errors.append("name_changed")
+    return errors
+
+
+def heuristic_meaning_judge(reference: str, hypothesis: str) -> bool:
+    """
+    Deterministic stand-in judge: meaning is preserved when no severe
+    error fired and WER <= 0.5. This is a testable placeholder for the
+    note's prompt-tuned LLM judge, not a reproduction of it.
+    """
+    return not detect_severe_errors(reference, hypothesis) and (
+        word_error_rate(reference, hypothesis) <= 0.5
+    )
+
+
+def transcript_report(
+    cases: Sequence[Tuple[str, str]],
+    judge=None,
+) -> Dict[str, Any]:
+    """
+    Score ``(reference, hypothesis)`` transcript pairs the way the
+    meaning-preservation note prescribes: WER reported BESIDE a
+    yes/no meaning-preserved rate, with the severe-error subclass
+    broken out as its own figures (count, rate, and per-subclass
+    counts). ``judge`` is a callable ``(reference, hypothesis) ->
+    bool``; the default is :func:`heuristic_meaning_judge`.
+
+    Raises ValueError on an empty case list.
+    """
+    if not cases:
+        raise ValueError("transcript_report requires at least one case")
+    judge = judge if judge is not None else heuristic_meaning_judge
+    rows: List[Dict[str, Any]] = []
+    breakdown: Dict[str, int] = {
+        "negation_changed": 0,
+        "number_changed": 0,
+        "name_changed": 0,
+    }
+    for ref, hyp in cases:
+        severe = detect_severe_errors(ref, hyp)
+        for kind in severe:
+            breakdown[kind] += 1
+        rows.append(
+            {
+                "reference": ref,
+                "hypothesis": hyp,
+                "wer": word_error_rate(ref, hyp),
+                "meaning_preserved": bool(judge(ref, hyp)),
+                "severe_errors": severe,
+            }
+        )
+    n = float(len(rows))
+    severe_cases = sum(1 for r in rows if r["severe_errors"])
+    return {
+        "n": len(rows),
+        "wer": sum(r["wer"] for r in rows) / n,
+        "meaning_preserved_rate": sum(r["meaning_preserved"] for r in rows) / n,
+        "severe_error_count": severe_cases,
+        "severe_error_rate": severe_cases / n,
+        "severe_breakdown": breakdown,
+        "cases": rows,
+    }
+
+
+# --- Inter-rater agreement: Kappa as the ceiling ----------------------------
+#
+# Extension pass, from the Active Learning / High-Fidelity Labels note:
+# where classification is ambiguous even for experts there is no
+# ground truth to be accurate against — the metric is ALIGNMENT
+# (Cohen's Kappa), expert-to-expert agreement is the ceiling on any
+# accuracy figure, and re-labelling effort belongs on the most
+# confusable class pairs, not spread uniformly. AudioSense's
+# audio->emotion labels are contested in exactly this way (the DOVE
+# record), so the suite gains the instruments: pairwise Kappa, and
+# the confusion-pair ranking that says where re-labelling pays.
+
+def cohens_kappa(labels_a: Sequence[str], labels_b: Sequence[str]) -> float:
+    """
+    Cohen's Kappa between two raters' label sequences. Returns 1.0
+    for perfect agreement, ~0.0 for chance-level agreement. Raises
+    ValueError on empty or mismatched inputs; two raters who both use
+    a single identical label throughout score 1.0 (no chance term).
+    """
+    if len(labels_a) != len(labels_b):
+        raise ValueError("kappa inputs must have equal length")
+    if not labels_a:
+        raise ValueError("cohens_kappa requires at least one item")
+    n = len(labels_a)
+    po = sum(1 for a, b in zip(labels_a, labels_b) if a == b) / n
+    cats = set(labels_a) | set(labels_b)
+    pe = sum(
+        (sum(1 for a in labels_a if a == c) / n)
+        * (sum(1 for b in labels_b if b == c) / n)
+        for c in cats
+    )
+    if pe >= 1.0:
+        return 1.0
+    return (po - pe) / (1.0 - pe)
+
+
+def kappa_report(ratings: Dict[str, Sequence[str]]) -> Dict[str, Any]:
+    """
+    Pairwise Cohen's Kappa over ``{rater: labels}`` plus the mean —
+    the agreement ceiling any accuracy figure for these labels must
+    be read against. Raises ValueError with fewer than two raters.
+    """
+    if len(ratings) < 2:
+        raise ValueError("kappa_report requires at least two raters")
+    names = sorted(ratings)
+    pairs: Dict[str, float] = {}
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            pairs[f"{a}|{b}"] = cohens_kappa(ratings[a], ratings[b])
+    return {
+        "pairs": pairs,
+        "mean_kappa": float(np.mean(list(pairs.values()))),
+        "ceiling_note": (
+            "mean pairwise Kappa is the ceiling on any accuracy "
+            "reported for these labels"
+        ),
+    }
+
+
+def confusable_pairs(
+    labels_a: Sequence[str], labels_b: Sequence[str]
+) -> List[Tuple[Tuple[str, str], int]]:
+    """
+    Ranked disagreement pairs between two label sequences:
+    ``[((label_a, label_b), count), ...]``, most-confused first.
+    This is where targeted re-labelling is spent, per the note,
+    instead of uniform re-labelling.
+    """
+    if len(labels_a) != len(labels_b):
+        raise ValueError("confusable_pairs inputs must have equal length")
+    counts: Dict[Tuple[str, str], int] = {}
+    for a, b in zip(labels_a, labels_b):
+        if a != b:
+            counts[(a, b)] = counts.get((a, b), 0) + 1
+    return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+
+
+# --- Per-subgroup reporting (disparity cannot ship unnoticed) ---------------
+#
+# Extension pass, from the CTG Fetal Wellbeing note: adding metadata
+# improved that study's headline metric while WIDENING subgroup
+# disparities, reported against the authors' own intervention. The
+# transferable rule for this suite: whenever a change raises the
+# headline score, per-subgroup performance is reported in the same
+# run. subgroup_report is that instrument. (The note's other half —
+# prefer the objective signal-derived label where one exists — is a
+# labelling policy, recorded as a proposal in the branch file; it has
+# no code surface here.)
+
+def subgroup_report(
+    cases: Sequence[Tuple[Sequence[Prediction], str, str]],
+) -> Dict[str, Any]:
+    """
+    Per-subgroup top-1 accuracy over ``(predicted, expected, group)``
+    cases, with the overall figure and the disparity (best minus
+    worst group). Raises ValueError on an empty case list.
+    """
+    if not cases:
+        raise ValueError("subgroup_report requires at least one case")
+    by_group: Dict[str, List[float]] = {}
+    for pred, exp, group in cases:
+        by_group.setdefault(group, []).append(rank_metrics(pred, exp)["top1_hit"])
+    per_group = {
+        g: {"n": len(v), "top1_accuracy": sum(v) / len(v)}
+        for g, v in sorted(by_group.items())
+    }
+    accs = [v["top1_accuracy"] for v in per_group.values()]
+    total_n = sum(v["n"] for v in per_group.values())
+    overall = sum(
+        v["top1_accuracy"] * v["n"] for v in per_group.values()
+    ) / total_n
+    return {
+        "n": total_n,
+        "overall_top1_accuracy": overall,
+        "per_group": per_group,
+        "disparity": (max(accs) - min(accs)) if len(accs) > 1 else 0.0,
+    }
+
+
+# --- Per-class metrics and the split gap (held-out-source evaluation) -------
+#
+# Extension pass, from the Whale Vocalizations note's adjudication: a
+# random split of pooled recordings puts test clips in the same
+# recordings and conditions as training clips, so autocorrelated
+# audio makes such splits optimistic. The suite therefore reports
+# per-class metrics on a held-out-source split (see probe.py's
+# held_out_source_split) BESIDE the random-split figures, and the gap
+# between the two splits is itself a reported number.
+
+def per_class_report(
+    cases: Sequence[Tuple[Sequence[Prediction], str]],
+) -> Dict[str, Any]:
+    """
+    Per-expected-class top-1 / category accuracy over
+    ``(predicted, expected_label)`` cases. Raises ValueError on an
+    empty case list.
+    """
+    if not cases:
+        raise ValueError("per_class_report requires at least one case")
+    by_class: Dict[str, List[Dict[str, float]]] = {}
+    for pred, exp in cases:
+        by_class.setdefault(exp, []).append(rank_metrics(pred, exp))
+    per_class = {
+        c: {
+            "n": len(rows),
+            "top1_accuracy": sum(r["top1_hit"] for r in rows) / len(rows),
+            "category_accuracy": sum(r["category_hit"] for r in rows) / len(rows),
+        }
+        for c, rows in sorted(by_class.items())
+    }
+    return {"n": len(cases), "per_class": per_class}
+
+
+def split_gap_report(
+    random_metrics: Dict[str, float],
+    heldout_metrics: Dict[str, float],
+) -> Dict[str, float]:
+    """
+    The optimism gap between a random split and a held-out-source
+    split: for every metric present in both, ``random - heldout``.
+    A positive gap is the amount the random split overstated.
+    """
+    return {
+        key: float(random_metrics[key]) - float(heldout_metrics[key])
+        for key in random_metrics
+        if key in heldout_metrics and isinstance(random_metrics[key], (int, float))
+    }
